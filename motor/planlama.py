@@ -110,11 +110,14 @@ KURALLAR
 7. Hashtag: 5-10 adet, # ile, yerel + sektörel karışık.
 8. Hikayede açıklama görünmez; mesajı ekran_metni'ne yaz (en fazla 6 kelime). Gönderide ekran_metni
    isteğe bağlı; ürün fotoğrafını kapatmamak için çoğu gönderide boş bırak.
-9. gorsel_modu: giyim/aksesuar ürünlerinde HER ZAMAN "duzenle" (kural 12). Diğer sektörlerde fotoğraf
+9. gorsel_modu: giyim/aksesuar ürünlerinde "duzenle" (kural 12; istek farklı sunum istiyorsa ona göre). Diğer sektörlerde fotoğraf
    zaten temizse "orijinal"; karanlık, dağınık ya da amatörse "duzenle" ve gorsel_prompt yaz.
 10. Karusel istenmemişse karusel üretme.
-12. MANKEN: Kıyafet ve aksesuar ürünleri ASLA boş, askıda ya da düz zeminde tek başına gösterilmez;
-    her görsel ürünü gerçekçi bir mankene giydirilmiş olarak gösterir. Mankeni marka notlarına göre seç;
+12. MANKEN (varsayılan): Kıyafet ve aksesuar ürünleri boş, askıda ya da düz zeminde tek başına gösterilmez;
+    her görsel ürünü gerçekçi bir mankene giydirilmiş olarak gösterir. ÖNCELİK: İstek metni (ve sonra
+    marka notları) bu kuraldan üstündür. İstekte "askıda", "manken olmasın", "düz zeminde", "katlanmış",
+    "flat lay" gibi bir sunum isteniyorsa o öğelerde istenen sunumu uygula; istek sadece bazı öğeler
+    içinse (ör. "hikayeler askıda") yalnızca onlara uygula, diğerleri mankenli kalsın. Mankeni marka notlarına göre seç;
     not yoksa ürünün tarzına göre karar ver (tesettür/uzun elbise/şal → tesettürlü kadın manken,
     erkek giyim → erkek manken, çocuk giyim → çocuk). Aynı istekteki bütün öğelerde AYNI mankeni
     kullan: mankeni bir kez ayrıntılı tarif et (yaş aralığı, yüz/ten, saç ya da şal stili, makyaj) ve
