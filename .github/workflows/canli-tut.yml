@@ -1,0 +1,23 @@
+name: Canlı tut
+
+# Public depolarda 60 gün işlem olmazsa GitHub zamanlanmış işleri durdurur.
+# Bu iş ayda bir küçük bir kayıt atarak motoru çalışır halde tutar.
+on:
+  schedule:
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tut:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .canli
+          git config user.name "motor"
+          git config user.email "motor@users.noreply.github.com"
+          git add .canli
+          git commit -m "canlı tut" && git push || true

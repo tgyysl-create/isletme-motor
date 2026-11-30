@@ -53,6 +53,14 @@ _OGE_SEMASI = {
             "description": "Görselin üstüne basılacak kısa Türkçe yazı (en fazla 6 kelime). Gerekmiyorsa boş.",
         },
         "aciklama": {"type": "string", "description": "Instagram açıklaması (Türkçe). Hikayede boş olabilir."},
+        "chatgpt_prompt": {
+            "type": "string",
+            "description": "MANUEL modda: ChatGPT uygulamasına yapıştırılacak Türkçe görsel üretim talimatı (ekli ürün fotoğrafı için). Otomatik modda boş.",
+        },
+        "capcut_prompt": {
+            "type": "string",
+            "description": "MANUEL modda ve reels için: CapCut'ta videoyu hazırlamak için Türkçe adım adım talimat ve CapCut AI'a yapıştırılacak hareket promptu. Diğer türlerde boş.",
+        },
         "hashtagler": {"type": "array", "items": {"type": "string"}},
     },
     "required": ["tur", "planlanan_zaman", "medyalar", "aciklama", "hashtagler"],
@@ -104,7 +112,8 @@ KURALLAR
    isteğe bağlı; ürün fotoğrafını kapatmamak için çoğu gönderide boş bırak.
 9. gorsel_modu: fotoğraf zaten temiz bir ürün fotoğrafıysa "orijinal"; karanlık, dağınık ya da
    amatörse "duzenle" ve gorsel_prompt yaz.
-10. Karusel istenmemişse karusel üretme."""
+10. Karusel istenmemişse karusel üretme.
+{manuel_kurallar}"""
 
 
 def _simdi_tr():
@@ -174,9 +183,22 @@ def _istek_metni(istek, dolu):
     )
 
 
-def _sistem(firma):
+MANUEL_KURALLAR = """
+11. ÜRETİM MODU: MANUEL. Görselleri ve videoları yönetici kendisi ChatGPT ve CapCut uygulamalarında hazırlayacak.
+    Her öğe için:
+    - chatgpt_prompt: ChatGPT'ye ürün fotoğrafıyla birlikte yapıştırılacak, Türkçe, tek seferde iyi sonuç verecek net talimat.
+      Şunları mutlaka yaz: istenen oran (gönderi 4:5 dikey, hikaye/reels 9:16 dikey), sahne/arka plan, ışık,
+      ürünün rengi/deseni/düğmeleri/kesimi AYNEN korunsun cümlesi, görselde yazı istenip istenmediği
+      (ekran_metni varsa tırnak içinde aynen yazılsın), marka notlarındaki kurallar (ör. manken tarzı).
+    - capcut_prompt (sadece reels): CapCut'ta yapılacaklar adım adım (hangi fotoğraf/görsel hangi sırada, her parça kaç saniye,
+      geçiş türü, ekran yazısı ve süresi, müzik tarzı) + her parça için CapCut AI'a yapıştırılacak kısa hareket promptu.
+    Promptlar yöneticinin kopyalayıp doğrudan kullanacağı netlikte olsun; açıklama yapma, sadece talimat yaz."""
+
+
+def _sistem(firma, manuel=False):
     saatler = firma.get("paylasim_saatleri") or ["12:30", "19:00"]
     return SISTEM.format(
+        manuel_kurallar=MANUEL_KURALLAR if manuel else "",
         ad=firma["ad"],
         sektor=firma.get("sektor") or "-",
         notlar=firma.get("marka_notlari") or "-",
@@ -186,6 +208,7 @@ def _sistem(firma):
 
 
 def _dogrula(ogeler, kisa_map, istek):
+    manuel = istek.get("mod") == "manuel"
     """Hataları liste olarak döndürür (boşsa geçerli)."""
     hatalar = []
     simdi = _simdi_tr() - timedelta(minutes=5)
@@ -204,10 +227,16 @@ def _dogrula(ogeler, kisa_map, istek):
         for k in kullanilan:
             if k not in kisa_map:
                 hatalar.append(f"öğe {i}: bilinmeyen medya {k}")
-        if o.get("tur") == "reels" and not o.get("video_parcalari"):
-            hatalar.append(f"öğe {i}: reels için video_parcalari yok")
-        if o.get("tur") != "reels" and not o.get("medyalar"):
-            hatalar.append(f"öğe {i}: medya seçilmemiş")
+        if manuel:
+            if not (o.get("chatgpt_prompt") or "").strip() and o.get("tur") != "reels":
+                hatalar.append(f"öğe {i}: chatgpt_prompt yazılmamış")
+            if o.get("tur") == "reels" and not (o.get("capcut_prompt") or "").strip():
+                hatalar.append(f"öğe {i}: capcut_prompt yazılmamış")
+        else:
+            if o.get("tur") == "reels" and not o.get("video_parcalari"):
+                hatalar.append(f"öğe {i}: reels için video_parcalari yok")
+            if o.get("tur") != "reels" and not o.get("medyalar"):
+                hatalar.append(f"öğe {i}: medya seçilmemiş")
 
     turler = istek.get("turler") or {}
     if turler and not turler.get("hepsi"):
@@ -218,7 +247,7 @@ def _dogrula(ogeler, kisa_map, istek):
     return hatalar
 
 
-def _oge_satiri(o, kisa_map, firma_id, istek_id, sira, tek_zaman):
+def _oge_satiri(o, kisa_map, firma_id, istek_id, sira, tek_zaman, manuel=False):
     medya_idleri = [kisa_map[k]["id"] for k in (o.get("medyalar") or []) if k in kisa_map]
     parcalar = []
     for p in o.get("video_parcalari") or []:
@@ -237,13 +266,16 @@ def _oge_satiri(o, kisa_map, firma_id, istek_id, sira, tek_zaman):
         "istek_id": istek_id,
         "sira": sira,
         "tur": o["tur"],
-        "durum": "uretiliyor",
+        "durum": "manuel_bekliyor" if manuel else "uretiliyor",
         "planlanan_zaman": zaman.astimezone(timezone.utc).isoformat(),
         "kaynak_medya": medya_idleri,
         "uretim": {
             "gorsel_modu": o.get("gorsel_modu") or "orijinal",
             "gorsel_prompt": o.get("gorsel_prompt") or "",
             "video_parcalari": parcalar,
+            "mod": "manuel" if manuel else "otomatik",
+            "chatgpt_prompt": (o.get("chatgpt_prompt") or "").strip(),
+            "capcut_prompt": (o.get("capcut_prompt") or "").strip(),
         },
         "ekran_metni": (o.get("ekran_metni") or "").strip() or None,
         "aciklama": (o.get("aciklama") or "").strip(),
@@ -266,11 +298,12 @@ def istek_isle(istek):
             medyalar = db.sec("medya", firma_id=f"eq.{firma['id']}",
                               order="olusturma.desc", limit=str(MAKS_RESIM))
     medyalar = medyalar[:MAKS_RESIM]
-    if not medyalar:
+    manuel = istek.get("mod") == "manuel"
+    if not medyalar and not manuel:
         raise RuntimeError("Bu işletmede kullanılacak fotoğraf yok. Önce fotoğraf yükleyin.")
 
     medya_listesi = _medya_hazirla(medyalar)
-    if not medya_listesi:
+    if medyalar and not medya_listesi:
         raise RuntimeError("Fotoğraflar indirilemedi")
     kisa_map = {k: m for k, m, _ in medya_listesi}
 
@@ -283,7 +316,7 @@ def istek_isle(istek):
     )
     dolu = [f"{_zaman_coz(g['planlanan_zaman']).astimezone(TR):%d.%m %H:%M} ({g['tur']})" for g in gelecek][:40]
 
-    sistem = _sistem(firma)
+    sistem = _sistem(firma, manuel)
     icerik = _icerik(_istek_metni(istek, dolu), medya_listesi)
 
     plan = ai.claude_arac(sistem, icerik, PLAN_ARACI)
@@ -303,7 +336,7 @@ def istek_isle(istek):
         tek_zaman = _zaman_coz(istek["tek_zaman"])
 
     satirlar = [
-        _oge_satiri(o, kisa_map, firma["id"], istek["id"], i, tek_zaman)
+        _oge_satiri(o, kisa_map, firma["id"], istek["id"], i, tek_zaman, manuel)
         for i, o in enumerate(plan.get("ogeler") or [], 1)
         if o.get("tur") in TURLER
     ]
@@ -354,6 +387,8 @@ def revize_et(oge):
         "ekran_metni": oge.get("ekran_metni") or "",
         "aciklama": oge.get("aciklama") or "",
         "hashtagler": oge.get("hashtagler") or [],
+        "chatgpt_prompt": uretim.get("chatgpt_prompt") or "",
+        "capcut_prompt": uretim.get("capcut_prompt") or "",
     }
     metin = (
         "Aşağıdaki plan öğesi yönetici tarafından REDDEDİLDİ.\n\n"
@@ -362,12 +397,13 @@ def revize_et(oge):
         "Nota göre SADECE gerekeni değiştir. Notta söylenmedikçe türü ve zamanı koru. "
         "Düzeltilmiş öğeyi oge_kaydet aracıyla kaydet."
     )
-    yeni = ai.claude_arac(_sistem(firma), _icerik(metin, medya_listesi), OGE_ARACI, max_tokens=4000)
+    manuel = (oge.get("uretim") or {}).get("mod") == "manuel"
+    yeni = ai.claude_arac(_sistem(firma, manuel), _icerik(metin, medya_listesi), OGE_ARACI, max_tokens=4000)
     if yeni.get("tur") not in TURLER:
         yeni["tur"] = oge["tur"]
     if not yeni.get("planlanan_zaman"):
         yeni["planlanan_zaman"] = mevcut["planlanan_zaman"]
-    satir = _oge_satiri(yeni, kisa_map, oge["firma_id"], oge.get("istek_id"), oge.get("sira"), None)
+    satir = _oge_satiri(yeni, kisa_map, oge["firma_id"], oge.get("istek_id"), oge.get("sira"), None, manuel)
     for k in ("firma_id", "istek_id", "sira"):
         satir.pop(k, None)
     db.guncelle("plan_ogeleri", {"id": f"eq.{oge['id']}"}, satir)
