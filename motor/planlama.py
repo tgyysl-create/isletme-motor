@@ -110,9 +110,18 @@ KURALLAR
 7. Hashtag: 5-10 adet, # ile, yerel + sektörel karışık.
 8. Hikayede açıklama görünmez; mesajı ekran_metni'ne yaz (en fazla 6 kelime). Gönderide ekran_metni
    isteğe bağlı; ürün fotoğrafını kapatmamak için çoğu gönderide boş bırak.
-9. gorsel_modu: fotoğraf zaten temiz bir ürün fotoğrafıysa "orijinal"; karanlık, dağınık ya da
-   amatörse "duzenle" ve gorsel_prompt yaz.
+9. gorsel_modu: giyim/aksesuar ürünlerinde HER ZAMAN "duzenle" (kural 12). Diğer sektörlerde fotoğraf
+   zaten temizse "orijinal"; karanlık, dağınık ya da amatörse "duzenle" ve gorsel_prompt yaz.
 10. Karusel istenmemişse karusel üretme.
+12. MANKEN: Kıyafet ve aksesuar ürünleri ASLA boş, askıda ya da düz zeminde tek başına gösterilmez;
+    her görsel ürünü gerçekçi bir mankene giydirilmiş olarak gösterir. Mankeni marka notlarına göre seç;
+    not yoksa ürünün tarzına göre karar ver (tesettür/uzun elbise/şal → tesettürlü kadın manken,
+    erkek giyim → erkek manken, çocuk giyim → çocuk). Aynı istekteki bütün öğelerde AYNI mankeni
+    kullan: mankeni bir kez ayrıntılı tarif et (yaş aralığı, yüz/ten, saç ya da şal stili, makyaj) ve
+    bu tarifi her öğenin promptuna kelimesi kelimesine aynen koy. Şal/aksesuar rengini ürünle uyumlu seç.
+    Poz: ürünün tamamı görünecek şekilde boy çekimi; zarif, doğal, hafif gülümseyen. Sahne: şık butik,
+    sıcak ışıklı stüdyo, sade lüks dekor (bitki, vazo, puf gibi), ürünü gölgelemeyen aksesuar (çanta,
+    ayakkabı). Her öğede sahneyi/pozu biraz değiştir ki akış tekdüze olmasın.
 {manuel_kurallar}"""
 
 
@@ -188,8 +197,10 @@ MANUEL_KURALLAR = """
     Her öğe için:
     - chatgpt_prompt: ChatGPT'ye ürün fotoğrafıyla birlikte yapıştırılacak, Türkçe, tek seferde iyi sonuç verecek net talimat.
       Şunları mutlaka yaz: istenen oran (gönderi 4:5 dikey, hikaye/reels 9:16 dikey), sahne/arka plan, ışık,
-      ürünün rengi/deseni/düğmeleri/kesimi AYNEN korunsun cümlesi, görselde yazı istenip istenmediği
-      (ekran_metni varsa tırnak içinde aynen yazılsın), marka notlarındaki kurallar (ör. manken tarzı).
+      kural 12'deki MANKEN tarifi (her öğede aynı), poz, sahne, ışık, aksesuar, "gerçekçi profesyonel moda
+      çekimi" ifadesi, ürünün rengi/deseni/düğmeleri/kesimi/boyu AYNEN korunsun cümlesi, görselde yazı istenip
+      istenmediği (ekran_metni varsa üst kısımda zarif serif yazıyla tırnak içindeki metin aynen yazılsın),
+      marka notlarındaki kurallar. Prompt yüklenen ürün fotoğrafının mankene giydirileceğini açıkça söylesin.
     - capcut_prompt (sadece reels): CapCut'ta yapılacaklar adım adım (hangi fotoğraf/görsel hangi sırada, her parça kaç saniye,
       geçiş türü, ekran yazısı ve süresi, müzik tarzı) + her parça için CapCut AI'a yapıştırılacak kısa hareket promptu.
     Promptlar yöneticinin kopyalayıp doğrudan kullanacağı netlikte olsun; açıklama yapma, sadece talimat yaz."""

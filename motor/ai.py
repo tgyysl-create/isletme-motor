@@ -113,7 +113,8 @@ def openai_duzenle(png_veri: bytes, prompt: str, dikey: bool) -> bytes:
     """Ürünü koruyarak görseli iyileştirir. PNG/JPEG bayt döndürür."""
     tam_prompt = (
         "Keep the product exactly the same: same shape, color, fabric, pattern, "
-        "buttons and every detail. Do not add any text, letters or logos. "
+        "buttons, length and every detail. If it is clothing, show it worn by a realistic model "
+        "as a professional fashion photo. Do not add any text, letters or logos. "
         + (prompt or "Improve lighting and make it look like a professional product photo.")
     )
     r = requests.post(
