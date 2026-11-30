@@ -51,16 +51,18 @@ def claude_arac(sistem: str, icerik: list, arac: dict, max_tokens=16000) -> dict
     Böylece çıktı her zaman geçerli JSON olur."""
     if not ANTHROPIC_KEY:
         raise RuntimeError("ANTHROPIC_API_KEY tanımlı değil")
+    mesajlar = [{"role": "user", "content": icerik}]
     govde = {
         "model": CLAUDE_MODEL,
         "max_tokens": max_tokens,
-        "system": sistem,
+        "system": sistem + f"\n\nYanıtını SADECE `{arac['name']}` aracını çağırarak ver; düz metin yazma.",
         "tools": [arac],
-        "tool_choice": {"type": "tool", "name": arac["name"]},
-        "messages": [{"role": "user", "content": icerik}],
+        "tool_choice": {"type": "auto"},
+        "messages": mesajlar,
     }
     son_hata = None
-    for deneme in range(4):
+    hatirlatma = 0
+    for deneme in range(6):
         r = requests.post(
             "https://api.anthropic.com/v1/messages",
             json=govde,
@@ -84,9 +86,14 @@ def claude_arac(sistem: str, icerik: list, arac: dict, max_tokens=16000) -> dict
         harcama_yaz("claude", girdi / 1e6 * CLAUDE_GIRDI_USD_M + cikti / 1e6 * CLAUDE_CIKTI_USD_M,
                      f"{arac['name']}: {girdi} girdi + {cikti} çıktı token")
         for blok in yanit.get("content", []):
-            if blok.get("type") == "tool_use":
+            if blok.get("type") == "tool_use" and blok.get("name") == arac["name"]:
                 return blok["input"]
-        raise RuntimeError("Claude araç çıktısı döndürmedi")
+        if hatirlatma >= 2:
+            raise RuntimeError("Claude araç çıktısı döndürmedi")
+        # Araç çağırmadıysa yanıtını ekleyip tekrar hatırlat
+        hatirlatma += 1
+        mesajlar.append({"role": "assistant", "content": yanit.get("content") or [{"type": "text", "text": "..."}]})
+        mesajlar.append({"role": "user", "content": f"Lütfen şimdi `{arac['name']}` aracını çağırarak yanıtla."})
     raise RuntimeError(son_hata or "Claude yanıt vermedi")
 
 
