@@ -13,7 +13,7 @@ import time
 import traceback
 from datetime import datetime, timezone
 
-from . import db, instagram, planlama, uretim
+from . import db, instagram, planlama, saglik, uretim
 from .gunluk import log
 
 BASLANGIC = time.time()
@@ -130,6 +130,11 @@ def istek_tamamla():
 
 def main():
     log("Motor başladı")
+    saglik.kalp_atisi()
+    try:
+        saglik.kontrol()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     for adim in (paylasimlar, revizyonlar, planlamalar, uretimler, istek_tamamla, paylasimlar):
         try:
             adim()

@@ -6,6 +6,8 @@ import time
 import jwt
 import requests
 
+from . import db
+
 ANTHROPIC_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"
 
@@ -17,6 +19,22 @@ KLING_SK = os.environ.get("KLING_SECRET_KEY", "").strip()
 KLING_BASE = (os.environ.get("KLING_API_BASE", "").strip() or "https://api-singapore.klingai.com").rstrip("/")
 KLING_MODEL = os.environ.get("KLING_MODEL", "").strip() or "kling-v2-1"
 KLING_MODE = os.environ.get("KLING_MODE", "").strip() or "std"
+
+
+# Tahmini birim fiyatlar (USD). Değişirse GitHub secrets/variables ile ezilebilir.
+CLAUDE_GIRDI_USD_M = float(os.environ.get("CLAUDE_GIRDI_USD_M", "") or 3)
+CLAUDE_CIKTI_USD_M = float(os.environ.get("CLAUDE_CIKTI_USD_M", "") or 15)
+OPENAI_GORSEL_USD = float(os.environ.get("OPENAI_GORSEL_USD", "") or 0.25)
+KLING_5SN_USD = float(os.environ.get("KLING_5SN_USD", "") or 0.28)
+
+
+def harcama_yaz(servis, tutar, aciklama=""):
+    """Her API çağrısının tahmini maliyetini kaydeder (Bağlantılar ekranı için)."""
+    try:
+        db.ekle("harcamalar", {"servis": servis, "tutar": round(float(tutar), 5),
+                               "aciklama": aciklama[:200]})
+    except Exception:  # noqa: BLE001 - harcama kaydı işi durdurmasın
+        pass
 
 
 def openai_var():
@@ -59,7 +77,13 @@ def claude_arac(sistem: str, icerik: list, arac: dict, max_tokens=16000) -> dict
             continue
         if r.status_code >= 400:
             raise RuntimeError(f"Claude {r.status_code}: {r.text[:500]}")
-        for blok in r.json().get("content", []):
+        yanit = r.json()
+        u = yanit.get("usage", {})
+        girdi = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+        cikti = u.get("output_tokens", 0)
+        harcama_yaz("claude", girdi / 1e6 * CLAUDE_GIRDI_USD_M + cikti / 1e6 * CLAUDE_CIKTI_USD_M,
+                     f"{arac['name']}: {girdi} girdi + {cikti} çıktı token")
+        for blok in yanit.get("content", []):
             if blok.get("type") == "tool_use":
                 return blok["input"]
         raise RuntimeError("Claude araç çıktısı döndürmedi")
@@ -100,7 +124,15 @@ def openai_duzenle(png_veri: bytes, prompt: str, dikey: bool) -> bytes:
     )
     if r.status_code >= 400:
         raise RuntimeError(f"OpenAI {r.status_code}: {r.text[:400]}")
-    veri = r.json()["data"][0]
+    yanit = r.json()
+    u = yanit.get("usage") or {}
+    if u.get("output_tokens"):
+        d = u.get("input_tokens_details") or {}
+        tutar = (d.get("text_tokens", 0) * 5 + d.get("image_tokens", 0) * 10 + u["output_tokens"] * 40) / 1e6
+    else:
+        tutar = OPENAI_GORSEL_USD
+    harcama_yaz("openai", tutar, "görsel düzenleme")
+    veri = yanit["data"][0]
     if veri.get("b64_json"):
         return base64.b64decode(veri["b64_json"])
     return requests.get(veri["url"], timeout=120).content
@@ -136,6 +168,8 @@ def kling_baslat(jpeg_veri: bytes, prompt: str, sure_sn: float) -> str:
     j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code >= 400 or j.get("code", 0) != 0:
         raise RuntimeError(f"Kling {r.status_code}: {r.text[:400]}")
+    harcama_yaz("kling", KLING_5SN_USD * (2 if govde["duration"] == "10" else 1),
+                f"video {govde['duration']} sn ({KLING_MODE})")
     return j["data"]["task_id"]
 
 
