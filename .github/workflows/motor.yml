@@ -1,0 +1,48 @@
+name: Motor
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# Aynı anda tek motor çalışsın (bir iş iki kez yapılmasın)
+concurrency:
+  group: motor
+  cancel-in-progress: false
+
+jobs:
+  calis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: ffmpeg ve yazı tipi
+        run: |
+          if ! command -v ffmpeg >/dev/null || [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null
+          fi
+
+      - run: pip install -q -r requirements.txt
+
+      - name: Motoru çalıştır
+        env:
+          SUPABASE_URL: https://oajewkkrhwoosjbrfgkj.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          KLING_ACCESS_KEY: ${{ secrets.KLING_ACCESS_KEY }}
+          KLING_SECRET_KEY: ${{ secrets.KLING_SECRET_KEY }}
+          # İsteğe bağlı ayarlar (Settings > Variables > Actions)
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
+          KLING_MODEL: ${{ vars.KLING_MODEL }}
+          KLING_MODE: ${{ vars.KLING_MODE }}
+          IG_API_VERSION: ${{ vars.IG_API_VERSION }}
+        run: python -m motor
