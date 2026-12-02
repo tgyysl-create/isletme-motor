@@ -1,6 +1,7 @@
 """Plan öğelerinin görsel/video çıktısını üretir ve 'ciktilar' kovasına yükler."""
 import io
 import os
+import random
 import shutil
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ import time
 
 import requests
 
-from . import ai, db, gorsel
+from . import ai, db, gorsel, kurgu
 from .gunluk import log
 
 FPS = 30
@@ -33,8 +34,9 @@ def _medya(medya_id):
     return s[0], db.indir("yuklemeler", s[0]["dosya_yolu"])
 
 
-def _gorsel_uret(kaynak: bytes, tur: str, uretim: dict, ekran_metni) -> tuple[bytes, bool]:
-    """(jpeg, ai_kullanildi_mi)"""
+def _gorsel_uret(kaynak: bytes, tur: str, uretim: dict, ekran_metni, onbellek_yolu=None) -> tuple[bytes, bool]:
+    """(jpeg, ai_kullanildi_mi). AI ile işlenen temiz görsel (yazısız) onbellek_yolu'na da kaydedilir;
+    Reels kurgusu aynı işlenmiş fotoğrafı tekrar para harcamadan kullanır."""
     g, y = gorsel.OLCULER[tur]
     ai_mi = False
     veri = kaynak
@@ -46,6 +48,11 @@ def _gorsel_uret(kaynak: bytes, tur: str, uretim: dict, ekran_metni) -> tuple[by
             img.save(b, "PNG")
             veri = ai.openai_duzenle(b.getvalue(), uretim.get("gorsel_prompt", ""), dikey=(y > g * 1.5))
             ai_mi = True
+            if onbellek_yolu:
+                try:
+                    db.yukle("ciktilar", onbellek_yolu, gorsel.jpeg(gorsel.ac(veri), 94), "image/jpeg")
+                except Exception as e:  # noqa: BLE001
+                    log(f"  işlenmiş görsel önbelleğe yazılamadı: {e}")
         except Exception as e:  # noqa: BLE001
             log(f"  OpenAI düzenleme başarısız, orijinal kullanılıyor: {e}")
             veri = kaynak
@@ -54,6 +61,11 @@ def _gorsel_uret(kaynak: bytes, tur: str, uretim: dict, ekran_metni) -> tuple[by
 
 def _klasor(oge):
     return f"{oge['firma_id']}/{oge['id']}"
+
+
+def _onbellek_yolu(oge, medya_id):
+    """Aynı istekteki öğeler aynı fotoğrafın işlenmiş halini paylaşır."""
+    return f"{oge['firma_id']}/islenmis/{oge.get('istek_id') or oge['id']}/{medya_id}.jpg"
 
 
 def _resim_ogesi(oge):
@@ -73,7 +85,7 @@ def _resim_ogesi(oge):
                 return _video_hikaye(oge, veri)
             continue  # karuselde videoyu atla
         metin = oge.get("ekran_metni") if i == 0 else None
-        jpeg, a = _gorsel_uret(veri, tur, uretim, metin)
+        jpeg, a = _gorsel_uret(veri, tur, uretim, metin, _onbellek_yolu(oge, mid))
         ai_mi = ai_mi or a
         yol = f"{_klasor(oge)}/r{rev}_{i + 1}.jpg"
         db.yukle("ciktilar", yol, jpeg, "image/jpeg")
@@ -146,22 +158,107 @@ def _video_hikaye(oge, video_veri):
     return [yol], False
 
 
+def _islenmis_foto(oge, medya_id, ham: bytes, uretim: dict) -> tuple[bytes, bool]:
+    """Reels için fotoğrafın işlenmiş (mankene giydirilmiş/iyileştirilmiş) hali.
+    Önce aynı istekte üretilmiş olanı kullanır; yoksa ve öğe 'duzenle' modundaysa üretir."""
+    yol = _onbellek_yolu(oge, medya_id)
+    try:
+        return db.indir("ciktilar", yol), True
+    except Exception:  # noqa: BLE001
+        pass
+    if uretim.get("gorsel_modu") == "duzenle" and ai.openai_var():
+        try:
+            img = gorsel.ac(ham)
+            img.thumbnail((1536, 1536))
+            b = io.BytesIO()
+            img.save(b, "PNG")
+            veri = ai.openai_duzenle(b.getvalue(), uretim.get("gorsel_prompt", ""), dikey=True)
+            jpeg = gorsel.jpeg(gorsel.ac(veri), 94)
+            try:
+                db.yukle("ciktilar", yol, jpeg, "image/jpeg")
+            except Exception:  # noqa: BLE001
+                pass
+            return jpeg, True
+        except Exception as e:  # noqa: BLE001
+            log(f"  Reels fotoğrafı işlenemedi, orijinali kullanılıyor: {e}")
+    return ham, False
+
+
+def _onceki_kurgular(oge):
+    stiller = []
+    kendi = (oge.get("uretim") or {}).get("kurgu")
+    if kendi:
+        stiller.append(kendi)
+    try:
+        for s in db.sec("plan_ogeleri", select="uretim", firma_id=f"eq.{oge['firma_id']}",
+                        tur="eq.reels", id=f"neq.{oge['id']}", order="guncelleme.desc", limit="4"):
+            k = (s.get("uretim") or {}).get("kurgu")
+            if k and k not in stiller:
+                stiller.append(k)
+    except Exception:  # noqa: BLE001
+        pass
+    return stiller
+
+
+def _firma_adi(firma_id):
+    try:
+        return (db.sec("firmalar", id=f"eq.{firma_id}", select="ad") or [{}])[0].get("ad") or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _kurgula(oge, uretim, sahneler, d):
+    veri, bilgi = kurgu.reklam_videosu(
+        sahneler,
+        _firma_adi(oge["firma_id"]),
+        oge.get("ekran_metni"),
+        d,
+        tohum=random.randrange(1 << 30),
+        onceki_stiller=_onceki_kurgular(oge),
+    )
+    uretim.update(bilgi)
+    log(f"  kurgu: {bilgi['kurgu']} · {bilgi['sure_sn']} sn · geçişler {', '.join(bilgi['gecisler'])}")
+    return veri
+
+
 def _reels(oge):
     uretim = dict(oge.get("uretim") or {})
+
+    # A) Yöneticinin yüklediği hazır (işlenmiş) fotoğraflardan reklam videosu
+    hazir = [y for y in uretim.get("video_kaynaklari") or [] if y]
+    if hazir:
+        with tempfile.TemporaryDirectory() as d:
+            sahneler = []
+            for i, y in enumerate(hazir):
+                uzanti = y.rsplit(".", 1)[-1].lower() if "." in y else "jpg"
+                yerel = os.path.join(d, f"kaynak{i}.{uzanti}")
+                with open(yerel, "wb") as f:
+                    f.write(db.indir("ciktilar", y))
+                sahneler.append({"tur": "video" if uzanti in ("mp4", "mov", "webm") else "foto", "yol": yerel})
+            sonuc = _kurgula(oge, uretim, sahneler, d)
+        db.guncelle("plan_ogeleri", {"id": f"eq.{oge['id']}"}, {"uretim": uretim})
+        yol = f"{_klasor(oge)}/r{oge.get('revizyon') or 0}_{int(time.time())}_reels.mp4"
+        db.yukle("ciktilar", yol, sonuc, "video/mp4")
+        return [yol], bool(uretim.get("ai", True))
+
+    # B) Plandaki medyalardan: önce fotoğraflar işlenir, sonra (varsa) Kling ile hareketlendirilir
     parcalar = [dict(p) for p in uretim.get("video_parcalari") or []]
     if not parcalar:
-        parcalar = [{"medya_id": mid, "sure_sn": 4, "hareket_promptu": ""}
-                    for mid in (oge.get("kaynak_medya") or [])[:3]]
+        parcalar = [{"medya_id": mid, "sure_sn": 3, "hareket_promptu": ""}
+                    for mid in (oge.get("kaynak_medya") or [])[:5]]
     if not parcalar:
         raise RuntimeError("Reels için medya yok")
 
     with tempfile.TemporaryDirectory() as d:
-        kaynaklar = []
-        for i, p in enumerate(parcalar):
+        kaynaklar, ai_mi = [], False
+        for p in parcalar:
             m, veri = _medya(p["medya_id"])
+            if m["tur"] == "foto":
+                veri, a = _islenmis_foto(oge, p["medya_id"], veri, uretim)
+                ai_mi = ai_mi or a
             kaynaklar.append((m, veri))
 
-        # 1) Kling görevlerini başlat (henüz başlamadıysa)
+        # 1) Kling görevlerini başlat (henüz başlamadıysa) — işlenmiş fotoğraftan
         kling = ai.kling_var()
         degisti = False
         if kling:
@@ -204,36 +301,36 @@ def _reels(oge):
                 raise DahaSonra(f"{bekleyen} Kling parçası hâlâ hazırlanıyor")
             time.sleep(20)
 
-        # 3) Parçaları hazırla
-        yollar, ai_mi = [], False
+        # 3) Sahneleri hazırla ve reklam kurgusuna ver
+        sahneler = []
         for i, p in enumerate(parcalar):
             m, veri = kaynaklar[i]
-            sure = float(p.get("sure_sn") or 4)
-            cikis = os.path.join(d, f"parca{i}.mp4")
             if p.get("kling_url"):
-                ham = os.path.join(d, f"kling{i}.mp4")
-                with open(ham, "wb") as f:
-                    f.write(requests.get(p["kling_url"], timeout=300).content)
-                _parca_normallestir(ham, cikis, sure)
-                ai_mi = True
-            elif m["tur"] == "video":
-                ham = os.path.join(d, f"video{i}")
-                with open(ham, "wb") as f:
+                yerel = os.path.join(d, f"kling{i}.mp4")
+                try:
+                    with open(yerel, "wb") as f:
+                        f.write(requests.get(p["kling_url"], timeout=300).content)
+                    sahneler.append({"tur": "video", "yol": yerel})
+                    ai_mi = True
+                    continue
+                except Exception as e:  # noqa: BLE001
+                    log(f"  Kling videosu indirilemedi, fotoğraf kullanılıyor: {e}")
+            if m["tur"] == "video":
+                yerel = os.path.join(d, f"video{i}")
+                with open(yerel, "wb") as f:
                     f.write(veri)
-                _parca_normallestir(ham, cikis, sure)
+                sahneler.append({"tur": "video", "yol": yerel})
             else:
-                kare = os.path.join(d, f"kare{i}.jpg")
-                with open(kare, "wb") as f:
-                    f.write(gorsel.jpeg(gorsel.oturt(gorsel.ac(veri), 1080, 1920), 95))
-                _ken_burns(kare, cikis, sure, i)
-            yollar.append(cikis)
-
-        sonuc = _video_birlestir(yollar, oge.get("ekran_metni"), d)
+                yerel = os.path.join(d, f"foto{i}.jpg")
+                with open(yerel, "wb") as f:
+                    f.write(veri)
+                sahneler.append({"tur": "foto", "yol": yerel})
+        sonuc = _kurgula(oge, uretim, sahneler, d)
 
     uretim["video_parcalari"] = parcalar
     uretim["ai"] = ai_mi
     db.guncelle("plan_ogeleri", {"id": f"eq.{oge['id']}"}, {"uretim": uretim})
-    yol = f"{_klasor(oge)}/r{oge.get('revizyon') or 0}_reels.mp4"
+    yol = f"{_klasor(oge)}/r{oge.get('revizyon') or 0}_{int(time.time())}_reels.mp4"
     db.yukle("ciktilar", yol, sonuc, "video/mp4")
     return [yol], ai_mi
 
