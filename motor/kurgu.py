@@ -106,24 +106,30 @@ def _yumusat(p, tur):
     return p * p * (3 - 2 * p)    # içten dışa (smoothstep)
 
 
-_FONTLAR = {
-    "kalin": ["/usr/share/fonts/truetype/montserrat/Montserrat-ExtraBold.ttf",
-              "/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf",
-              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
-    "orta": ["/usr/share/fonts/truetype/montserrat/Montserrat-SemiBold.ttf",
-             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
-    "ince": ["/usr/share/fonts/truetype/montserrat/Montserrat-Light.ttf",
-             "/usr/share/fonts/truetype/montserrat/Montserrat-Regular.ttf",
-             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
-}
+_MONTSERRAT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fontlar", "Montserrat.ttf")
+_AGIRLIKLAR = {"kalin": 800, "orta": 600, "ince": 300}
+_YEDEK = {"kalin": "DejaVuSans-Bold.ttf", "orta": "DejaVuSans-Bold.ttf", "ince": "DejaVuSans.ttf"}
 
 
 def _font(agirlik, boyut):
+    """Depodaki Montserrat (değişken yazı tipi, OFL lisanslı); yoksa DejaVu."""
     from PIL import ImageFont
-    for y in _FONTLAR[agirlik]:
-        if os.path.exists(y):
-            return ImageFont.truetype(y, boyut)
-    return gorsel.font(boyut)
+    if os.path.exists(_MONTSERRAT):
+        try:
+            f = ImageFont.truetype(_MONTSERRAT, boyut)
+            f.set_variation_by_axes([_AGIRLIKLAR[agirlik]])
+            return f
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        return ImageFont.truetype(f"/usr/share/fonts/truetype/dejavu/{_YEDEK[agirlik]}", boyut)
+    except OSError:
+        return gorsel.font(boyut)
+
+
+def _buyuk(metin):
+    """Türkçe büyük harf (i→İ, ı→I)."""
+    return metin.replace("i", "İ").replace("ı", "I").upper()
 
 
 def _vurgu_rengi(img):
@@ -272,10 +278,10 @@ def _baslik_png(metin, duzen, vurgu, yol):
     c = ImageDraw.Draw(k)
     if duzen == "kalin_buyuk":
         f = _font("kalin", 92)
-        satirlar = _sar(c, metin.upper(), f, int(G * 0.84))
+        satirlar = _sar(c, _buyuk(metin), f, int(G * 0.84))
         while len(satirlar) > 3:
             f = _font("kalin", f.size - 8)
-            satirlar = _sar(c, metin.upper(), f, int(G * 0.84))
+            satirlar = _sar(c, _buyuk(metin), f, int(G * 0.84))
         sy = int(f.size * 1.12)
         ust = int(Y * 0.40) - sy * len(satirlar) // 2
         for i, s in enumerate(satirlar):
@@ -339,10 +345,10 @@ def _kapanis_png(firma_ad, cagri, duzen, vurgu, yol):
     if duzen == "blok":
         c.rectangle([0, 0, G, Y], fill=(0, 0, 0, 120))
         f = _font("kalin", 96)
-        satirlar = _sar(c, firma_ad.upper(), f, int(G * 0.84))
+        satirlar = _sar(c, _buyuk(firma_ad), f, int(G * 0.84))
         while len(satirlar) > 2 and f.size > 50:
             f = _font("kalin", f.size - 8)
-            satirlar = _sar(c, firma_ad.upper(), f, int(G * 0.84))
+            satirlar = _sar(c, _buyuk(firma_ad), f, int(G * 0.84))
         sy = int(f.size * 1.1)
         ust = int(Y * 0.42) - sy * len(satirlar) // 2
         for i, s in enumerate(satirlar):
@@ -389,7 +395,7 @@ def _isaret_png(firma_ad, yol):
     k = Image.new("RGBA", (G, Y), (0, 0, 0, 0))
     c = ImageDraw.Draw(k)
     f = _font("orta", 34)
-    metin = firma_ad.upper()
+    metin = _buyuk(firma_ad)
     c.text((62, 92), metin, font=f, fill=(0, 0, 0, 90))
     c.text((60, 90), metin, font=f, fill=(255, 255, 255, 215))
     k.save(yol)

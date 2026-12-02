@@ -26,11 +26,13 @@ jobs:
 
       - name: ffmpeg ve yazı tipi
         run: |
-          if ! command -v ffmpeg >/dev/null || [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ] \
-             || [ ! -f /usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-montserrat >/dev/null || \
-              sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null
+          if ! command -v ffmpeg >/dev/null || [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]; then
+            for i in 1 2 3; do
+              sudo apt-get update -qq -o Acquire::Retries=3 && \
+              sudo apt-get install -y -qq -o Acquire::Retries=5 --fix-missing ffmpeg fonts-dejavu-core >/dev/null && break
+              echo "apt denemesi $i başarısız, tekrar deneniyor"; sleep 10
+            done
+            command -v ffmpeg >/dev/null || { echo "ffmpeg kurulamadı"; exit 1; }
           fi
 
       - run: pip install -q -r requirements.txt
