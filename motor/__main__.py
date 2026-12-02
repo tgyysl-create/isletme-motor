@@ -3,15 +3,17 @@
 Her çalışmada sırayla:
   1. Saati gelen onaylı öğeleri Instagram'da paylaşır
   2. Reddedilen öğeleri Claude'a düzelttirir
-  3. Sıradaki istekleri Claude'a planlatır
+  3. Müşterinin yeni yüklediği fotoğraflardan otomatik istek açar (manuel mod)
+  4. Sıradaki istekleri Claude'a planlatır
   4. Planlanan öğelerin görsel/videolarını üretir
   5. Biten istekleri 'tamam' yapar
   6. (Süre kaldıysa) tekrar paylaşım kontrolü
 """
+import math
 import os
 import time
 import traceback
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import db, instagram, planlama, saglik, uretim
 from .gunluk import log
@@ -83,6 +85,69 @@ def revizyonlar():
                         {"durum": "hata", "hata": f"Revizyon: {kisa_hata(e)}"})
 
 
+TR = timezone(timedelta(hours=3))
+YUKLEME_BEKLEME_SN = 90  # müşteri birkaç fotoğrafı art arda yükler; son yüklemeden sonra bu kadar beklenir
+OTO_ISTEK_METNI = (
+    "Müşteri {n} yeni fotoğraf yükledi. Bu fotoğrafların hepsini kullanarak dengeli bir paylaşım planı hazırla: "
+    "fotoğraf sayısına göre gönderi ve hikaye, uygunsa 1 reels. Müşterinin fotoğraf notlarını dikkate al."
+)
+
+
+def _zaman(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def musteri_yuklemeleri():
+    """Müşteri uygulamasından gelen yeni fotoğraflar için kendiliğinden (manuel modda) istek açar."""
+    try:
+        musteriler = [m["id"] for m in db.sec("profiller", rol="eq.musteri", select="id")]
+        if not musteriler:
+            return
+        filtre = dict(oto_islendi="eq.false", yukleyen=f"in.({','.join(musteriler)})",
+                      select="id,firma_id,yukleyen,olusturma", order="olusturma.asc")
+        bekleyen = db.sec("medya", **filtre)
+    except Exception as e:  # noqa: BLE001
+        log(f"Müşteri yüklemeleri atlandı (SQL kurulumu yapıldı mı?): {e}")
+        return
+    if not bekleyen:
+        return
+    simdi = datetime.now(timezone.utc)
+    en_yeni = max(_zaman(m["olusturma"]) for m in bekleyen)
+    yas = (simdi - en_yeni).total_seconds()
+    if yas < YUKLEME_BEKLEME_SN:
+        bekle = min(YUKLEME_BEKLEME_SN - yas + 2, 120)
+        log(f"Müşteri yüklemesi sürüyor, {int(bekle)} sn bekleniyor")
+        time.sleep(bekle)
+        bekleyen = db.sec("medya", **filtre)
+
+    firmalar = {}
+    for m in bekleyen:
+        firmalar.setdefault(m["firma_id"], []).append(m)
+    simdi = datetime.now(timezone.utc)
+    for fid, liste in firmalar.items():
+        if (simdi - max(_zaman(m["olusturma"]) for m in liste)).total_seconds() < YUKLEME_BEKLEME_SN - 15:
+            continue  # bu işletmede yükleme hâlâ sürüyor; sonraki çalışmada
+        alinan = db.guncelle("medya", {"id": f"in.({','.join(m['id'] for m in liste)})", "oto_islendi": "eq.false"},
+                             {"oto_islendi": True})
+        if not alinan:
+            continue
+        ids = [m["id"] for m in alinan]
+        bugun = datetime.now(TR).date()
+        gun = max(2, min(7, math.ceil(len(ids) / 2)))
+        db.ekle("istekler", {
+            "firma_id": fid,
+            "metin": OTO_ISTEK_METNI.format(n=len(ids)),
+            "secili_medya": ids,
+            "turler": {"hepsi": True},
+            "zaman_modu": "aralik",
+            "mod": "manuel",
+            "baslangic": (bugun + timedelta(days=1)).isoformat(),
+            "bitis": (bugun + timedelta(days=gun)).isoformat(),
+            "olusturan": liste[-1]["yukleyen"],
+        })
+        log(f"Müşteri yüklemesinden istek açıldı: firma {fid}, {len(ids)} medya")
+
+
 def planlamalar():
     for istek in db.sec("istekler", durum="eq.bekliyor", order="olusturma.asc", limit="5"):
         if not sure_var(600):
@@ -135,7 +200,7 @@ def main():
         saglik.kontrol()
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-    for adim in (paylasimlar, revizyonlar, planlamalar, uretimler, istek_tamamla, paylasimlar):
+    for adim in (paylasimlar, revizyonlar, musteri_yuklemeleri, planlamalar, uretimler, istek_tamamla, paylasimlar):
         try:
             adim()
         except Exception:  # noqa: BLE001
