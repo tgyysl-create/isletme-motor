@@ -2,6 +2,7 @@
 
 Her çalışmada sırayla:
   1. Saati gelen onaylı öğeleri Instagram'da paylaşır
+  1b. Bağlı Instagram hesaplarının istatistiklerini çeker
   2. Reddedilen öğeleri Claude'a düzelttirir
   3. Sıradaki istekleri Claude'a planlatır
   4. Planlanan öğelerin görsel/videolarını üretir
@@ -13,7 +14,7 @@ import time
 import traceback
 from datetime import datetime, timezone
 
-from . import db, instagram, planlama, saglik, uretim
+from . import db, instagram, istatistik, planlama, saglik, uretim
 from .gunluk import log
 
 BASLANGIC = time.time()
@@ -68,6 +69,10 @@ def paylasimlar():
             log(f"  paylaşım hatası: {e}")
             db.guncelle("plan_ogeleri", {"id": f"eq.{oge['id']}"},
                         {"durum": "hata", "hata": f"Paylaşım: {kisa_hata(e)}"})
+
+
+def istatistikler():
+    istatistik.calistir(sure_var)
 
 
 def revizyonlar():
@@ -135,7 +140,7 @@ def main():
         saglik.kontrol()
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-    for adim in (paylasimlar, revizyonlar, planlamalar, uretimler, istek_tamamla, paylasimlar):
+    for adim in (paylasimlar, istatistikler, revizyonlar, planlamalar, uretimler, istek_tamamla, paylasimlar):
         try:
             adim()
         except Exception:  # noqa: BLE001

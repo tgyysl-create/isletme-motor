@@ -7,6 +7,8 @@ GitHub Actions'ta 5 dakikada bir çalışır (Actions → Motor → "Run workflo
 3. **Sıradaki istekleri** Claude'a planlatır (fotoğraflara bakarak)
 4. Görsel/video **üretir** → yönetici uygulamasında *Onay* sekmesine düşer
 5. Biten istekleri *Tamamlandı* yapar
+6. Bağlı Instagram hesaplarının **istatistiklerini** çeker (hesap 6 saatte, gönderiler 3 saatte,
+   hikâyeler saatte bir; uygulamadaki "Şimdi güncelle" beklemeden çalıştırır)
 
 ## Gizli değişkenler (Settings → Secrets and variables → Actions → Secrets)
 | Ad | Zorunlu | Açıklama |
